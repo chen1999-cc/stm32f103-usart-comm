@@ -1,0 +1,33 @@
+# ===== Keil MDK 编译产物（绝不入库）=====
+Objects/
+Listings/
+*.o
+*.d
+*.crf
+*.axf
+*.elf
+*.hex
+*.bin
+*.map
+*.lnp
+*.dep
+*.lst
+*.htm
+*.sct
+*.iex
+*.tra
+
+# ===== Keil 用户个人配置（每台机器不同，共享会互相覆盖）=====
+*.uvguix.*
+*.uvoptx
+
+# ===== 手册 / 压缩包（体积大且非源码）=====
+*.pdf
+*.zip
+*.rar
+*.7z
+
+# ===== 系统垃圾文件 =====
+Thumbs.db
+desktop.ini
+.DS_Store
