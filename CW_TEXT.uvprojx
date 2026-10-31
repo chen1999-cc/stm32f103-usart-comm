@@ -395,6 +395,16 @@
               <FileType>5</FileType>
               <FilePath>.\USER\stm32f10x_it.h</FilePath>
             </File>
+            <File>
+              <FileName>cmd.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\USER\cmd.c</FilePath>
+            </File>
+            <File>
+              <FileName>cmd.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\USER\cmd.h</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
@@ -446,21 +456,6 @@
           <GroupName>HARDWARE</GroupName>
           <Files>
             <File>
-              <FileName>OLED.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>.\HARDWARE\OLED.c</FilePath>
-            </File>
-            <File>
-              <FileName>OLED.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>.\HARDWARE\OLED.h</FilePath>
-            </File>
-            <File>
-              <FileName>OLED_Font.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>.\HARDWARE\OLED_Font.h</FilePath>
-            </File>
-            <File>
               <FileName>led.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\HARDWARE\led.c</FilePath>
@@ -479,6 +474,61 @@
               <FileName>usart.h</FileName>
               <FileType>5</FileType>
               <FilePath>.\HARDWARE\usart.h</FilePath>
+            </File>
+            <File>
+              <FileName>RGB.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\HARDWARE\RGB.c</FilePath>
+            </File>
+            <File>
+              <FileName>RGB.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\HARDWARE\RGB.h</FilePath>
+            </File>
+            <File>
+              <FileName>buzzer.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\HARDWARE\buzzer.c</FilePath>
+            </File>
+            <File>
+              <FileName>buzzer.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\HARDWARE\buzzer.h</FilePath>
+            </File>
+            <File>
+              <FileName>key.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\HARDWARE\key.c</FilePath>
+            </File>
+            <File>
+              <FileName>key.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\HARDWARE\key.h</FilePath>
+            </File>
+            <File>
+              <FileName>OLED.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\HARDWARE\OLED.c</FilePath>
+            </File>
+            <File>
+              <FileName>OLED.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\HARDWARE\OLED.h</FilePath>
+            </File>
+            <File>
+              <FileName>OLED_Font.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\HARDWARE\OLED_Font.h</FilePath>
+            </File>
+            <File>
+              <FileName>MY_DMA.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\HARDWARE\MY_DMA.c</FilePath>
+            </File>
+            <File>
+              <FileName>MY_DMA.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\HARDWARE\MY_DMA.h</FilePath>
             </File>
           </Files>
         </Group>

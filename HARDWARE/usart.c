@@ -1,11 +1,22 @@
 #include "usart.h"
+#include "MY_DMA.h"
 
 uint8_t USART1_RX_DATA=0;
 uint8_t USART1_RX_FLAG=0;
-uint8_t rxdata;                 //接 收字节数据
+uint8_t rxdata;                 //接收字节数据
 uint8_t volatile rxbuf[200];    //接收缓存区
 uint8_t volatile txbuf[200];    //发送缓存区
 uint8_t volatile rxbuf_flag;    //接收完成标志位
+//弃用，在连续发包时，容易丢失正确的head位置
+uint16_t volatile data_len=0;            //数据长度
+uint16_t volatile rx_packet_head=0;      //本次中断开始的位置
+uint16_t volatile rx_packet_tail=0;      //本次中断结束的位置
+//改用模拟队列，记录多个包的头，先入先用，防止丢失包头
+
+queue_t volatile queue[QUEUE_MAX];//创建队列，长度为10
+uint8_t volatile queue_w = 0;     //中断写指针 
+uint8_t volatile queue_r = 0;     //主循环读指针 
+uint8_t volatile queue_cnt = 0;   //当前段数 
 
 void USART1_init(void){
     //开启时钟
@@ -46,8 +57,8 @@ void USART1_init(void){
     USART_InitStruct.USART_WordLength = USART_WordLength_8b;
     USART_Init(USART1,&USART_InitStruct);
 /* ==============================================================================
-*   串口中断初始化函数：
-*   1.开启USART1中断
+*   串口接收中断初始化函数：
+*   1.开启USART1接收字节中断
 *   2.设置优先级分组2
 *   3.定义NVIC初始化结构体
 *   4.结构体变量.NVIC_IRQChannel通道设置为USART1_IRQn中断
@@ -56,7 +67,26 @@ void USART1_init(void){
 *   7.结构体变量.NVIC_IRQChannelSubPriority通道内子优先级设置为1
 *   8.用函数使NVIC初始化
 * ============================================================================== */    
-    USART_ITConfig(USART1,USART_IT_RXNE,ENABLE);
+//    USART_ITConfig(USART1,USART_IT_RXNE,ENABLE);
+//    NVIC_PriorityGroupConfig(NVIC_PriorityGroup_2);
+//    NVIC_InitTypeDef NVIC_InitStruct;
+//    NVIC_InitStruct.NVIC_IRQChannel = USART1_IRQn;
+//    NVIC_InitStruct.NVIC_IRQChannelCmd = ENABLE;
+//    NVIC_InitStruct.NVIC_IRQChannelPreemptionPriority = 1;
+//    NVIC_InitStruct.NVIC_IRQChannelSubPriority = 1;
+//    NVIC_Init(&NVIC_InitStruct);
+    /* ==============================================================================
+*   串口帧传输中断初始化函数（搭配DMA循环转运）：
+*   1.开启USART1接收完成后空闲中断
+*   2.设置优先级分组2
+*   3.定义NVIC初始化结构体
+*   4.结构体变量.NVIC_IRQChannel通道设置为USART1_IRQn中断
+*   5.结构体变量.NVIC_IRQChannelCmd设置为使能
+*   6.结构体变量.NVIC_IRQChannelPreemptionPriority指定IRQ通道的抢占优先级设置为1
+*   7.结构体变量.NVIC_IRQChannelSubPriority通道内子优先级设置为1
+*   8.用函数使NVIC初始化
+* ============================================================================== */ 
+    USART_ITConfig(USART1,USART_IT_IDLE,ENABLE);
     NVIC_PriorityGroupConfig(NVIC_PriorityGroup_2);
     NVIC_InitTypeDef NVIC_InitStruct;
     NVIC_InitStruct.NVIC_IRQChannel = USART1_IRQn;
@@ -64,8 +94,8 @@ void USART1_init(void){
     NVIC_InitStruct.NVIC_IRQChannelPreemptionPriority = 1;
     NVIC_InitStruct.NVIC_IRQChannelSubPriority = 1;
     NVIC_Init(&NVIC_InitStruct);
-    
-    
+    //使能USART1的DMA通道
+    USART_DMACmd(USART1, USART_DMAReq_Rx, ENABLE);
     //使能USART1，串口开始运行
     USART_Cmd(USART1,ENABLE);
 }
@@ -200,6 +230,7 @@ void USART1_sprintf(char* format, ...){
 *   usart1的接收中断函数
 *   包头55 包尾FF 最大数据量200字节
 * ============================================================================== */
+/*
 void USART1_IRQHandler(void){
     static uint8_t RX_OK=0;
     static uint16_t RX_BUF_CNT=0;
@@ -235,7 +266,129 @@ void USART1_IRQHandler(void){
         USART_ClearITPendingBit(USART1,USART_IT_RXNE);
     }
 }
+*/
+/* ==============================================================================
+*   usart1的空闲中断函数
+*   功能： MDA自动转运USART1->DR的字节数据到缓存区rxbuf[200]
+*          放弃上版本CPU自主搬运数据判断指令结构
+*          数据由DMA自动转存，本文件为驱动层，不负责指令解析
+*          接受的数据在CMD.C中专门循环遍历，拆成多个指令，丢弃垃圾数据
+*   实现方法：
+*           1.判断是不是IDLE空闲中断
+*           2.定义中断内临时变量
+*                CNDTR:DMA循环模式CNDTR到200重置；此处为循环中剩余CNDTR数，表示还能搬几个字节到rxbuf，CNDTR=DMA_GetCurrDataCounter(DMA1_Channel5);
+*                POS:  本次写入位置，表示DMA已经写到第几个格子    POS= (200 - CNDTR) % 200;
+*           3.读取CNDTR剩余计数，用200-CNDTR判断写到哪里了
+*                CNDTR: 200 → 0 递减，0 时硬件自动重装回 200
+*                POS = 200 - CNDTR，落在 0~199
+*                (200 - CNDTR) % 200：CNDTR=0 时 POS 归 0，不越界 
+*           4.算本帧长度 = 本次位置 - 上次位置
+*                (1)没有绕圈：POS >= rx_packet_tail，直接相减  --> data_len = POS - rx_packet_tail;
+*                (2)绕圈了：  POS <= rx_packet_tail，加200再减 --> data_len = POS + 200 - rx_packet_tail;
+*           5.弃用    本帧首尾在环形缓冲区里的下标
+*                            head = 上次结束位置 = 本帧起点                 --> head=rx_packet_tail;
+*                            tail = 起点 + 长度 - 1，绕圈时 %200 归到 0~199 --> tail=(rx_packet_tail + data_len - 1) % 200;
+*           6.弃用    粗校验：至少 2 字节（包头+包尾），且首尾对得上。具体检验放在cmd.c中处理，这里只是保证收到至少完整的1帧
+*           6.现版本  不检验：记录本帧开始位置方便解析指令 --> rx_packet_head = rx_packet_tail;
+*                             缓存区接收完成标志位置1，只报告“有新数据”，不判断协议 --> rxbuf_flag = 1;          
+*           7.记录本帧结束位置成为下一帧的起点 --> rx_packet_tail = POS;
+*           8.清除IDLE标志位
+* ============================================================================== */
+//void USART1_IRQHandler(void){
+//    //1
+//    if(USART_GetFlagStatus(USART1, USART_FLAG_IDLE) == RESET){
+//        return;
+//    }
+//    //2
+//    uint16_t CNDTR,POS;
+//    //3
+//    CNDTR=DMA_GetCurrDataCounter(DMA1_Channel5);
+//    POS= (200 - CNDTR) % 200;
+//    //4
+//    if (POS >= rx_packet_tail) {
+//        data_len = POS - rx_packet_tail;
+//    } else {
+//        data_len = POS + 200 - rx_packet_tail;
+//    }
+//    //6
+//    if (data_len > 0) {
+//        rx_packet_head = rx_packet_tail;
+//        rxbuf_flag = 1;          /* 只报告“有新数据”，不判断协议 */
+//    }
+//    //7 
+//    rx_packet_tail = POS;
+//    //8  清除IDLE标志位
+//    (void)USART1->SR;
+//    (void)USART1->DR;
+//}
 
+/* ==============================================================================
+*   usart1的空闲中断函数
+*   功能： MDA自动转运USART1->DR的字节数据到缓存区rxbuf[200]
+*          放弃上版本单个头下标结构，改为用队列存取多个头，防止连续发包丢失头
+*          数据由DMA自动转存，本文件为驱动层，不负责指令解析
+*          接受的数据在CMD.C中专门循环遍历，拆成多个指令，丢弃垃圾数据
+*   实现方法：
+*           1.定义中断内临时变量
+*                CNDTR:DMA循环模式CNDTR到200重置；此处为循环中剩余CNDTR数，表示还能搬几个字节到rxbuf，CNDTR=DMA_GetCurrDataCounter(DMA1_Channel5);
+*                POS:  本次写入位置，表示DMA已经写到第几个格子    POS= (200 - CNDTR) % 200;
+*                len:   数据包长度
+*                           绕圈：  本次位置+200-上次结尾 --> len = POS + 200 - rx_packet_tail;
+*                           不绕圈：本次位置-上次结尾    ---> len = POS - rx_packet_tail;
+*           2.判断是不是IDLE空闲中断
+*           3.读取CNDTR剩余计数，用200-CNDTR判断写到哪里了
+*                CNDTR: 200 → 0 递减，0 时硬件自动重装回 200
+*                POS = 200 - CNDTR，落在 0~199
+*                (200 - CNDTR) % 200：CNDTR=0 时 POS 归 0，不越界 
+*           4.算本帧长度 = 本次位置 - 上次位置
+*                (1)没有绕圈：POS >= rx_packet_tail，直接相减  --> data_len = POS - rx_packet_tail;
+*                (2)绕圈了：  POS <= rx_packet_tail，加200再减 --> data_len = POS + 200 - rx_packet_tail;
+*           5.不检验数据包只记录位置   
+*                if(当有数据时)：
+*                    if(储存头下标的数量 < MAX):
+*                       当前队列的头 = rx_packet_tail;
+*                       当前队列的数据长度  = len;
+*                       切换到队列的下一个 --> queue_w = (queue_w + 1) % QUEUE_MAX;
+*                       储存头下标的数量++ --> queue_cnt++;
+*           6.记录本帧结束位置成为下一帧的起点 --> rx_packet_tail = POS;
+*           7.清除IDLE标志位
+*
+*   注意：在中断中使得变量++，主循环再直接读取并不安全
+*         最好在主循环函数要访问队列时，先关闭中断功能，读取完成后再开启
+          编译器指令：__disable_irq(); -->关闭MCU的中断功能
+          编译器指令：__enable_irq();  -->开启MCU的中断功能
+* ============================================================================== */
+void USART1_IRQHandler(void)
+{
+    //1
+    uint16_t CNDTR, POS, len;
+    //2
+    if (USART_GetFlagStatus(USART1, USART_FLAG_IDLE) == RESET) return;
+    //3
+    CNDTR = DMA_GetCurrDataCounter(DMA1_Channel5);
+    POS   = (200 - CNDTR) % 200;
+    //4
+    if (POS >= rx_packet_tail){
+        len = POS - rx_packet_tail;
+    }else{
+        len = POS + 200 - rx_packet_tail;
+    }
+    //5
+    if (len > 0) {
+        if (queue_cnt<QUEUE_MAX) {
+            queue[queue_w].head = rx_packet_tail;
+            queue[queue_w].data_len  = len;
+            queue_w = (queue_w + 1) % QUEUE_MAX;
+            queue_cnt++;
+        }
+        /* 队列满：丢弃本段，不覆盖旧段 */
+    }
+    //6
+    rx_packet_tail = POS;
+    //7
+    (void)USART1->SR;
+    (void)USART1->DR;
+}
 /* ==============================================================================
 *   获取usart1的RXNE标志位
 *   获取后清空标志位，方便做判断

@@ -8,7 +8,7 @@
 * ============================================================================== */
 void LED_Init(GPIO_TypeDef* GPIOx,uint16_t GPIO_Pin)
 {
-    //高速时钟 RCC AHB2外设时钟控制使能
+    //高速时钟 RCC APB2外设时钟控制使能
     if(GPIOx==GPIOA){
         RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA, ENABLE);
     }else if(GPIOx==GPIOB){
@@ -50,8 +50,21 @@ void LED_ON(GPIO_TypeDef* GPIOx,uint16_t GPIO_Pin){
 void LED_OFF(GPIO_TypeDef* GPIOx,uint16_t GPIO_Pin){
     GPIO_WriteBit(GPIOx,GPIO_Pin,Bit_SET);
 }
-
-
+/* ==============================================================================
+*  函数名：LED 引脚电平翻转
+*	参数1：GPIO_X     可选项：GPIO_A GPIO_B GPIO_C 
+*	参数2：GPIO_Pin   可选项：GPIO_Pin_0~GPIO_Pin_15
+*   功能：配合按键检测函数测试使用；每按一下就翻转电平
+*         如果读取引脚数据寄存器为0，引脚便置1输出高电平。否则输出低电平。
+* ============================================================================== */
+void LED_Turn(GPIO_TypeDef* GPIOx,uint16_t GPIO_Pin){
+    if(GPIO_ReadOutputDataBit(GPIOx,GPIO_Pin)==0){
+        GPIO_WriteBit(GPIOx,GPIO_Pin,Bit_SET);
+    }else{
+        GPIO_WriteBit(GPIOx,GPIO_Pin,Bit_RESET);
+    }
+    
+}
 /* ============================================================
 *  LED 对外控制接口（供 esp8266.c 调用）
 * ============================================================ */
