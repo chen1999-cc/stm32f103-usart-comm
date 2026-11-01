@@ -2,8 +2,6 @@
 #include <string.h>
 
 
-#define RXBUF_MAX   200
-
 
 static Cmd_t   cmd_packet[CMD_QUEUE_MAX];//指令包,一个数据段被处理成的多个指令，最多存CMD_QUEUE_MAX条
 static uint8_t cmd_packet_w = 0;         //写入下一条指令的元素下标
@@ -13,6 +11,17 @@ volatile uint16_t test_cmd_error = 0;    //指令包满错误次数
 volatile uint16_t test_len_error = 0;    //长度错误次数
 volatile uint16_t packet_error = 0;      //校验和失败丢包
 volatile uint16_t tail_error = 0;        //包尾错误数量
+
+/* ==============================================================================
+*   清除ORE溢出标志位
+* ============================================================================== */
+static void USART1_ClearError(void){
+    if(USART_GetFlagStatus(USART1, USART_FLAG_ORE) != RESET){
+        (void)USART1->SR;
+        (void)USART1->DR;
+    }
+}
+
 /* ==============================================================================
 *   取段函数：
 *   1.定义中断状态暂存变量：primask
@@ -74,6 +83,7 @@ static uint8_t Cmd_Enqueue(const uint8_t *frame, uint16_t len){
 *   4.已经切过的部分丢弃，剩下的放前面
 * ============================================================================== */
 void Cmd_Input(void){
+    USART1_ClearError();
     //1
     static uint8_t  parse_buf[512];
     static uint16_t parse_len = 0;
@@ -91,7 +101,7 @@ void Cmd_Input(void){
             continue;
         }
         for (i = 0; i < seg.data_len && parse_len < sizeof(parse_buf); i++){
-            parse_buf[parse_len++] = rxbuf[(seg.head + i) % RXBUF_MAX];
+            parse_buf[parse_len++] = rxbuf[(seg.head + i) % RX_BUF_MAX];
         }
     }
     //3
@@ -160,4 +170,47 @@ uint8_t Cmd_Get(Cmd_t *out){
     return 1;
 }
 
+/* ==============================================================================
+*   发送指令：
+*   1.设置包长，没数据=8，有数据+7；如果包太长就退出
+*   2.初始化临时变量 i,检验和sum
+*   3.设置包头、包尾、校验和
+*   4.有数据时复制数据到指令
+*   5.计算校验和
+*   6.赋值包尾，校验和
+*   7.DMA转运发送
+* ============================================================================== */
+uint8_t Send_Cmd(uint8_t main_cmd,uint8_t Sec1,uint8_t Sec2,uint8_t data_len,uint8_t* data){
+   
+    if(data_len >121){
+        return 0;
+    }
+    
+    uint8_t cmd_len = (data_len>0)?data_len+7:8;
+    
+    uint8_t i=0;
+    uint16_t sum=0;
+    
+    txbuf[0] = 0x55;
+    txbuf[1] = main_cmd;
+    txbuf[2] = Sec1;
+    txbuf[3] = Sec2;
+    txbuf[4] = data_len;
+    txbuf[5] = 0x00;    //将数据区首地址内容覆写为0；防止有残余数据扰乱
+    
+    if(data_len > 0 && data != NULL){
+        memcpy((void *)&txbuf[5], data, data_len);
+    };
+    
+    for(i = 0;i < cmd_len - 2;i++){
+        sum += txbuf[i];
+    }
+    
+    txbuf[cmd_len-2] = sum%256;
+    txbuf[cmd_len-1] = 0xFF;
+    
+    MyDma_Work(cmd_len);;
+    return sum%256;
+}
 
+    

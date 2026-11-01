@@ -405,6 +405,16 @@
               <FileType>5</FileType>
               <FilePath>.\USER\cmd.h</FilePath>
             </File>
+            <File>
+              <FileName>app.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\USER\app.c</FilePath>
+            </File>
+            <File>
+              <FileName>app.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\USER\app.h</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

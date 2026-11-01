@@ -3,5 +3,5 @@
 #include "stm32f10x.h"
 
 void MyDma_Init(void);
-//void MyDma_Work(void);
+void MyDma_Work(uint8_t cnt);
 #endif
