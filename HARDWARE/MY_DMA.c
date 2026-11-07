@@ -1,5 +1,6 @@
 #include "MY_DMA.h"
 #include "usart.h"
+#include "Delay.h"
 
 #define DMA_ADDR1 ((uint32_t)&USART1->DR) 
 #define DMA_ADDR2 (uint32_t)rxbuf
@@ -48,10 +49,32 @@ void MyDma_Init(void){
 }
 
 //单次搬运使用
-void MyDma_Work(uint8_t cnt){
+uint8_t MyDma_Work(uint8_t cnt){
+    
+    if(cnt==0)return 1;
     DMA_Cmd(DMA1_Channel4,DISABLE);
     DMA_SetCurrDataCounter(DMA1_Channel4,cnt);
-    DMA_Cmd(DMA1_Channel4,ENABLE);
-    while(DMA_GetFlagStatus(DMA1_FLAG_TC4)==RESET);
     DMA_ClearFlag(DMA1_FLAG_TC4);
+    DMA_Cmd(DMA1_Channel4,ENABLE);
+    
+    uint32_t start = my_system_tick;
+    while(DMA_GetFlagStatus(DMA1_FLAG_TC4)==RESET){
+        if(my_system_tick - start >=50){
+            DMA_Cmd(DMA1_Channel4,DISABLE);  
+            DMA_ClearFlag(DMA1_FLAG_TC4);
+            return 0;
+        }
+    }
+    DMA_ClearFlag(DMA1_FLAG_TC4);
+    
+    //等待最后一个字节从 TX 引脚发送出去
+    start = my_system_tick;
+    while(USART_GetFlagStatus(USART1, USART_FLAG_TC) == RESET){
+        if((my_system_tick - start) >= 5){ // 最后一个字节一般 5ms 足够了
+            return 1; // 就算这里超时，数据也大概率发完了，算成功
+        }
+    }
+    
+    
+    return 1;
 }

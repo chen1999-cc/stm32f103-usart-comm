@@ -20,9 +20,16 @@ extern volatile uint16_t test_cmd_error;    //错误次数
 extern volatile uint16_t packet_error;      //校验和失败丢包
 extern volatile uint16_t tail_error;        //包尾错误数量
 extern volatile uint16_t test_len_error;    //长度错误次数
-
+extern volatile uint16_t ok_cnt;
 uint8_t Cmd_Get(Cmd_t *out);
 void Cmd_Input(void);
 uint8_t Send_Cmd(uint8_t main_cmd,uint8_t Sec1,uint8_t Sec2,uint8_t data_len,uint8_t* data);//发送指令
+
+
+
+extern volatile uint16_t dbg_len_before; 
+extern volatile uint16_t dbg_pos_after ; 
+extern volatile uint8_t  dbg_enq_cnt   ; 
+    
 
 #endif

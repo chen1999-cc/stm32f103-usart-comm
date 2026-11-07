@@ -1,7 +1,9 @@
 #include "cmd.h"
 #include <string.h>
 
-
+volatile uint16_t dbg_len_before = 0;
+volatile uint16_t dbg_pos_after  = 0;
+volatile uint8_t  dbg_enq_cnt    = 0;   // 本次入队了几帧
 
 static Cmd_t   cmd_packet[CMD_QUEUE_MAX];//指令包,一个数据段被处理成的多个指令，最多存CMD_QUEUE_MAX条
 static uint8_t cmd_packet_w = 0;         //写入下一条指令的元素下标
@@ -11,6 +13,7 @@ volatile uint16_t test_cmd_error = 0;    //指令包满错误次数
 volatile uint16_t test_len_error = 0;    //长度错误次数
 volatile uint16_t packet_error = 0;      //校验和失败丢包
 volatile uint16_t tail_error = 0;        //包尾错误数量
+volatile uint16_t ok_cnt = 0;      // 成功解出的帧数
 
 /* ==============================================================================
 *   清除ORE溢出标志位
@@ -106,6 +109,7 @@ void Cmd_Input(void){
     }
     //3
     pos = 0;
+    dbg_len_before = parse_len;          // ← 加这行
     while (parse_len - pos >= 8){
         uint8_t  dlen;//指令标识数据长度位
         uint16_t flen;//指令长度
@@ -143,9 +147,10 @@ void Cmd_Input(void){
         
         if(!Cmd_Enqueue(&parse_buf[pos], flen)){
             test_cmd_error += 1; 
-        }
+        }else dbg_enq_cnt++;                       // ← 加这行
         pos += flen;
         
+         dbg_pos_after = pos;                 // ← 加这行
     }
 
     //4已经切过的部分丢弃，剩下的放前面
@@ -154,6 +159,7 @@ void Cmd_Input(void){
         if (remain > 0) memmove(parse_buf, parse_buf + pos, remain);
         parse_len = remain;
     }
+    
 }
 /* ==============================================================================
 *   取指执行：
@@ -167,6 +173,7 @@ uint8_t Cmd_Get(Cmd_t *out){
     *out = cmd_packet[cmd_packet_r];
     cmd_packet_r = (cmd_packet_r + 1) % CMD_QUEUE_MAX;
     cmd_packet_cnt--;
+    ok_cnt++; 
     return 1;
 }
 
@@ -209,8 +216,10 @@ uint8_t Send_Cmd(uint8_t main_cmd,uint8_t Sec1,uint8_t Sec2,uint8_t data_len,uin
     txbuf[cmd_len-2] = sum%256;
     txbuf[cmd_len-1] = 0xFF;
     
-    MyDma_Work(cmd_len);;
-    return sum%256;
+    if(MyDma_Work(cmd_len)==0){
+        return 0;
+    }
+    return 1;
 }
 
     

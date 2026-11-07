@@ -12,7 +12,7 @@ void Cmd_Dispatch(Cmd_t *cmd){
     switch (main_cmd) {
     case 0x01:   /* LED 控制 */
         if(Sec1 == 0x01){
-            LED_Turn(GPIOC, GPIO_Pin_13);
+//            LED_Turn(GPIOC, GPIO_Pin_13);
         }
         break;
     case 0x02:
@@ -20,9 +20,9 @@ void Cmd_Dispatch(Cmd_t *cmd){
     
     }
     //下面几行仅测试使用，非测试时请注释
-    USART1_sprintf("%d\t%d\t%d\t%d\t%d\t\n",main_cmd,Sec1,Sec2,data_len,cmd->cs);
-    USART1_sprintf("\r\n");
-    OLED_ShowNum(3,7,cmd->cs,3);
-    OLED_ShowNum(4,7,Send_Cmd( main_cmd, Sec1, Sec2, data_len,data),3);
+//    USART1_sprintf("%d\t%d\t%d\t%d\t%d\t\n",main_cmd,Sec1,Sec2,data_len,cmd->cs);
+//    USART1_sprintf("\r\n");
+//    OLED_ShowNum(3,7,cmd->cs,3);
+//    OLED_ShowNum(4,7,Send_Cmd( main_cmd, Sec1, Sec2, data_len,data),3);
 }
 

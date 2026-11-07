@@ -21,18 +21,34 @@ void Key_Init(void){
 /* ==============================================================================
 *   函数名：按键 检测函数
 *   功能：将读取的引脚寄存器值返回。消抖20ms
+*   隐患: 按下多长时间就延时多长时间
+*   升级方向：状态机
 * ============================================================================== */
 uint8_t Key_GetNum(void){
     uint8_t keynum=0;
     if((GPIO_ReadInputDataBit(KEY_GPIO_PORT,KEY_GPIO_PIN1))==0){
         Delay_ms(20);
-        while((GPIO_ReadInputDataBit(KEY_GPIO_PORT,KEY_GPIO_PIN1))==0);
+        
+        if((GPIO_ReadInputDataBit(KEY_GPIO_PORT,KEY_GPIO_PIN1))==0){
+            uint32_t start = my_system_tick;
+            while((GPIO_ReadInputDataBit(KEY_GPIO_PORT,KEY_GPIO_PIN1))==0){
+                if(my_system_tick-start>=300)return 255;
+            }
+        }
+        
         Delay_ms(20);
         keynum=1;
     }
     if((GPIO_ReadInputDataBit(KEY_GPIO_PORT,KEY_GPIO_PIN2))==0){
         Delay_ms(20);
-        while((GPIO_ReadInputDataBit(KEY_GPIO_PORT,KEY_GPIO_PIN2))==0);
+        
+        if((GPIO_ReadInputDataBit(KEY_GPIO_PORT,KEY_GPIO_PIN2))==0){
+            uint32_t start_2 = my_system_tick;
+            while((GPIO_ReadInputDataBit(KEY_GPIO_PORT,KEY_GPIO_PIN2))==0){
+                if(my_system_tick-start_2>=300)return 255;
+            }
+        }
+        
         Delay_ms(20);
         keynum=2;
     }

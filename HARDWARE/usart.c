@@ -1,6 +1,6 @@
 #include "usart.h"
 #include "MY_DMA.h"
-
+#include "Delay.h"
 
 uint8_t volatile rxbuf[RX_BUF_MAX];    //接收缓存区
 uint8_t volatile txbuf[RX_BUF_MAX];    //发送缓存区
@@ -11,7 +11,8 @@ queue_t volatile queue[QUEUE_MAX];//创建队列，长度为10
 uint8_t volatile queue_w = 0;     //中断写指针 
 uint8_t volatile queue_r = 0;     //主循环读指针 
 uint8_t volatile queue_cnt = 0;   //当前段数 
-
+volatile uint32_t rx_total = 0;    // 累计收到的字节数
+volatile uint16_t seg_total = 0;   // 累计段数（IDLE 次数）
 /* ==============================================================================
 *   DMA+串口初始化函数：将两者组合，防止主函数初始化顺序出错，不用DMA可以直接选USART1_init
 * ============================================================================== */
@@ -82,6 +83,9 @@ void USART1_init(void){
     USART_DMACmd(USART1, USART_DMAReq_Tx, ENABLE);
     //使能USART1，串口开始运行
     USART_Cmd(USART1,ENABLE);
+    // 清掉使能瞬间可能残留的标志（ORE/FE/NE/PE 都会卡住接收）
+    (void)USART1->SR;
+    (void)USART1->DR;
 }
 
 /* ==============================================================================
@@ -91,11 +95,15 @@ void USART1_init(void){
 *   因为写 DR 时 TXE 由硬件清 0，搬入移位寄存器后自动置 1
 *   所以STM32发送数据之后标志位为1，下一次发送时硬件自动置零，不需要if判断清空标志位
 * ============================================================================== */
-void USART1_send_byte(uint8_t byte){
-    while(USART_GetFlagStatus(USART1,USART_FLAG_TXE) == RESET);
+uint8_t USART1_send_byte(uint8_t byte){
+    uint32_t start=my_system_tick;
+    while(USART_GetFlagStatus(USART1,USART_FLAG_TXE) == RESET){
+        if(my_system_tick-start>=5)return 0;
+    }
     USART_SendData(USART1,byte);
+    return 1;
 }
-
+ 
 
 /* ==============================================================================
 *   串口发送数组函数：
@@ -103,13 +111,22 @@ void USART1_send_byte(uint8_t byte){
 *   参数2:数组长度
 *   功能:将一个数组发送给其他串口RX
 * ============================================================================== */
-void USART1_send_array(uint8_t *array,uint16_t len){
+uint8_t USART1_send_array(uint8_t *array,uint16_t len){
     uint16_t i;
-    if(array == 0 || len == 0) return;   // 防空指针 / 空发送
+    uint32_t start;
+    if(array == 0 || len == 0) return 1;   // 防空指针 / 空发送
     for(i=0;i<len;i++){
-        USART1_send_byte(array[i]);
+        if(USART1_send_byte(array[i])==0)return 0;
     }
-    while(USART_GetFlagStatus(USART1,USART_FLAG_TC) == RESET);//保证数据发完
+    start=my_system_tick;
+    while(USART_GetFlagStatus(USART1,USART_FLAG_TC) == RESET){
+        if(my_system_tick - start >=300){
+            USART_ClearFlag(USART1, USART_FLAG_TC);
+            return 0;
+        }
+    }//保证数据发完
+    USART_ClearFlag(USART1, USART_FLAG_TC);
+    return 1;
 }
 
 
@@ -118,12 +135,22 @@ void USART1_send_array(uint8_t *array,uint16_t len){
 *   参数1:一个字符串数据
 *   功能:将一个字符串发送给其他串口RX
 * ============================================================================== */
-void USART1_send_string(char *string){
+uint8_t USART1_send_string(char *string){
     uint16_t i;
+    uint32_t start;
+    if(string[0]=='\0')return 1;
     for(i=0;string[i]!='\0';i++){
-        USART1_send_byte((uint8_t)string[i]);
+        if(USART1_send_byte((uint8_t)string[i])==0)return 0;
     }
-    while(USART_GetFlagStatus(USART1,USART_FLAG_TC) == RESET);//保证数据发完
+    start=my_system_tick;
+    while(USART_GetFlagStatus(USART1,USART_FLAG_TC) == RESET){
+         if(my_system_tick - start >=300){
+             USART_ClearFlag(USART1, USART_FLAG_TC);
+            return 0;
+        }
+    }//保证数据发完
+    USART_ClearFlag(USART1, USART_FLAG_TC);
+    return 1;
 }
 
 
@@ -217,6 +244,7 @@ void USART1_sprintf(char* format, ...){
           编译器指令：__disable_irq(); -->关闭MCU的中断功能
           编译器指令：__enable_irq();  -->开启MCU的中断功能
 * ============================================================================== */
+
 void USART1_IRQHandler(void)
 {
     //1
@@ -244,6 +272,13 @@ void USART1_IRQHandler(void)
     }
     //6
     rx_packet_tail = POS;
+    if (len > 0) {
+    rx_total  += len;      // ← 加这两行
+    seg_total++;
+    if (queue_cnt<QUEUE_MAX) {
+        
+    }
+}
     //7
     (void)USART1->SR;
     (void)USART1->DR;

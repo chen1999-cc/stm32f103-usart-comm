@@ -16,15 +16,20 @@
 
 int main(void)
 {
+    //系统
+    Delay_Init();                   //系统时间初始化
     
+    //基本调试外设驱动
     LED_Init(GPIOC,GPIO_Pin_13);    //LED初始化        PC13
-    USART1_DMA_Init();              //USART1初始化     PA9    PA10
     OLED_Init();                    //OLED初始化       PB8    PB9
     RGB_Init();                     //RGB初始化        PB12   PB13   PB14
+    //Key_Init();                     //按键初始化       PA1    PA2
+    
+    //主要功能外设驱动
     Buzzer_Init();                  //蜂鸣器初始化     PB15
-    Key_Init();                     //按键初始化       PA1    PA2
     
-    
+    //通信驱动
+    USART1_DMA_Init();              //USART1初始化     PA9    PA10
     
     
     USART1_sprintf("你好\r\n");
@@ -38,13 +43,16 @@ int main(void)
         Cmd_Input();
         Cmd_t cmd;
         if (Cmd_Get(&cmd)) Cmd_Dispatch(&cmd);
-        OLED_ShowNum(1,7,test_cmd_error,2);
-        OLED_ShowNum(1,10,test_len_error,2);
-        OLED_ShowNum(2,7,packet_error,2);
-        OLED_ShowNum(2,10,tail_error,2);
+        OLED_ShowNum(1,7,test_cmd_error,2);//指令包满错误次数
+        OLED_ShowNum(1,10,test_len_error,2);//长度错误次数
+        OLED_ShowNum(2,7,packet_error,2);//校验和失败丢包
+        OLED_ShowNum(2,10,tail_error,2);//包尾错误数量
+        OLED_ShowNum(3,10,ok_cnt,4);//成功解出的帧数
         
         
-    }   
+        
+      }    
+    
 }
 
 
