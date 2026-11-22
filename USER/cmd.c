@@ -187,7 +187,7 @@ uint8_t Cmd_Get(Cmd_t *out){
 *   6.赋值包尾，校验和
 *   7.DMA转运发送
 * ============================================================================== */
-uint8_t Send_Cmd(uint8_t main_cmd,uint8_t Sec1,uint8_t Sec2,uint8_t data_len,uint8_t* data){
+uint8_t Send_Cmd(uint8_t main_cmd,uint8_t Sec,uint8_t Seq,uint8_t data_len,uint8_t* data){
    
     if(data_len >121){
         return 0;
@@ -200,8 +200,8 @@ uint8_t Send_Cmd(uint8_t main_cmd,uint8_t Sec1,uint8_t Sec2,uint8_t data_len,uin
     
     txbuf[0] = 0x55;
     txbuf[1] = main_cmd;
-    txbuf[2] = Sec1;
-    txbuf[3] = Sec2;
+    txbuf[2] = Sec;
+    txbuf[3] = Seq;
     txbuf[4] = data_len;
     txbuf[5] = 0x00;    //将数据区首地址内容覆写为0；防止有残余数据扰乱
     

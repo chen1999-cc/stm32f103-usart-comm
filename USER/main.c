@@ -12,7 +12,7 @@
 #include "MY_DMA.h"
 #include "cmd.h"
 #include "app.h"
-
+#include "DHT11.h"
 
 int main(void)
 {
@@ -27,32 +27,39 @@ int main(void)
     
     //主要功能外设驱动
     Buzzer_Init();                  //蜂鸣器初始化     PB15
+    DHT11_Init();
     
     //通信驱动
     USART1_DMA_Init();              //USART1初始化     PA9    PA10
     
-    
+    OLED_ShowString(1,3,"temp:");
+    OLED_ShowString(3,3,"humi:");
     USART1_sprintf("你好\r\n");
-    OLED_ShowString(1,1,"error:");
-    OLED_ShowString(3,1,"rx_xx:");
-    OLED_ShowString(4,1,"tx_xx:");
+    
+    uint32_t lost_tick=my_system_tick;
+    uint32_t sprintf_tick=my_system_tick;
+    Send_Packet_Cmd(DHT11_GET_DATA);
 
     while(1){
         
         
-        Cmd_Input();
-        Cmd_t cmd;
-        if (Cmd_Get(&cmd)) Cmd_Dispatch(&cmd);
-        OLED_ShowNum(1,7,test_cmd_error,2);//指令包满错误次数
-        OLED_ShowNum(1,10,test_len_error,2);//长度错误次数
-        OLED_ShowNum(2,7,packet_error,2);//校验和失败丢包
-        OLED_ShowNum(2,10,tail_error,2);//包尾错误数量
-        OLED_ShowNum(3,10,ok_cnt,4);//成功解出的帧数
-        
+        Cmd_Poll();
+//        if(my_system_tick-sprintf_tick>500){
+//            APP_Send_Data(DEV_OLED,0x04,(uint8_t*)"114514");
+//            sprintf_tick=my_system_tick;
+//        }
+        if(my_system_tick-lost_tick>1500){
+            lost_tick=my_system_tick;
+            DHT11_Read_Data();
+            OLED_ShowNum(1,10,DHT11_Raw_Data[2],2);
+            OLED_ShowNum(1,13,DHT11_Raw_Data[3],2);
+            OLED_ShowNum(3,10,DHT11_Raw_Data[0],2);
+            OLED_ShowNum(3,13,DHT11_Raw_Data[1],2);
+//            APP_Send_Data(DEV_DHT11,UPL_DHT11_DATA,DHT11_Raw_Data);
+        }
         
         
       }    
-    
 }
 
 
