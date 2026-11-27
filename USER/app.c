@@ -1,8 +1,15 @@
 #include "app.h"
+#include "Delay.h"
+#include "led.h"
+#include "usart.h"
+#include "OLED.h"
+#include "RGB.h"
+#include "MY_DMA.h"
+#include "DHT11.h"
 
 
 CommManager_t app;//定义APP_Send需要的数据结构体，保存现场数据         
-
+uint32_t copy_cmd_time = 0;//记录接到指令时间
 /* ==============================================================================
 *   指令处理函数：（需要回复）
 *   参数1：指令
@@ -14,16 +21,15 @@ CommManager_t app;//定义APP_Send需要的数据结构体，保存现场数据
 *   6.默认状态为收到没有定义的指令，视为错误，发送指令错误包，请求重发。
 * ============================================================================== */
 void Cmd_Dispatch(Cmd_t *cmd){
-    // 55    01   01   00     00     00   xx     FF
-    // head main Sec Seq data_len data 校验和 tail   
+    // 55    01   01     00         00      00       xx         FF
+    // head main Sec    Seq     data_len   data     校验和     tail   
     uint8_t  main_cmd = cmd->buf[1];//主指令
     uint8_t  Sec      = cmd->buf[2];//副指令
-    uint8_t  Seq      = cmd->buf[3];//
+    uint8_t  Seq      = cmd->buf[3];//seq
     uint8_t  data_len = cmd->buf[4];//数据长度
     uint8_t *data     =&cmd->buf[5];//数据
     cmd->cs           = cmd->buf[cmd->len-2];//校验和
-    
-    
+    copy_cmd_time     = my_system_tick;
     if(cmd->buf[1]==0xFC&&cmd->buf[2]==0x00&&cmd->buf[3]==0x00){
         if(app.state == COMM_WAIT_ACK){
             app.state = COMM_SUCCESS; 
@@ -34,11 +40,11 @@ void Cmd_Dispatch(Cmd_t *cmd){
     switch (main_cmd) {
     case 0x00:
         if(Sec == 0x01){
-            Send_Packet_Cmd(ACK);
+            //Send_ACK(Seq);
         }else if(Sec == 0x02){
-            Send_Packet_Cmd(ACK);
+            //Send_ACK(Seq);
         }else if(Sec == 0x03){
-            Send_Packet_Cmd(ACK);
+            //Send_ACK(Seq);
             Send_Packet_Cmd(REQ1);
         }
         break;
@@ -121,6 +127,7 @@ void Cmd_Dispatch(Cmd_t *cmd){
     default :
         Send_Cmd(0xFF,0xFF,0xFF,0,NULL);
     }
+    Send_ACK(Seq);
     //下面几行仅测试使用，非测试时请注释
 //    USART1_sprintf("%d\t%d\t%d\t%d\t%d\t\n",main_cmd,Sec,Seq,data_len,cmd->cs);
 //    USART1_sprintf("\r\n");
@@ -184,6 +191,7 @@ void re_Send(void){
                 memcpy((void*)txbuf,app.tx_buf,app.tx_len);
                 MyDma_Work(app.tx_len);
                 app.send_time=my_system_tick;
+                
             }else{
                 app.state = COMM_FAILED;
                 //保留，可升级报错日志
@@ -221,9 +229,10 @@ void Send_Packet_Cmd(uint8_t *cmd){
 *                 发送|接收不带有数据的指令使用预置指令包Send_Packet_Cmd
 * ============================================================================== */
 void APP_Send_Data(uint8_t dev,uint8_t Sec,uint8_t *data){
-    uint8_t len=strlen((char *)data);
+    
     
     if(dev==DEV_OLED){
+        uint8_t len=strlen((char *)data);
         uint8_t line=Sec;
         if(line>4)return;
         if(len>16)len=16;
@@ -247,26 +256,15 @@ void APP_Send_Data(uint8_t dev,uint8_t Sec,uint8_t *data){
     return;
 }
 
-//通信握手处理
-uint8_t retransmission[8]={0x55,0xFF,0xFF,0xFF,0x00,0x00,0x52,0xFF};//指令错误，请求重发
-uint8_t ACK[8] ={0x55,0xFC,0x00,0x00,0x00,0x00,0x51,0xFF};          //回复指令
-uint8_t REQ1[8]={0x55,0x00,0x01,0x00,0x00,0x00,0x56,0xFF};          //握手1
-uint8_t REQ2[8]={0x55,0x00,0x02,0x00,0x00,0x00,0x57,0xFF};          //握手2
-uint8_t REQ3[8]={0x55,0x00,0x03,0x00,0x00,0x00,0x58,0xFF};          //握手3
-//LED
-uint8_t PC13_LED_TURN[8] ={0x55,0x01,0x01,0x00,0x00,0x00,0x57,0xFF}; //LED翻转
-uint8_t PC13_LED_ON[8]   ={0x55,0x01,0x02,0x00,0x00,0x00,0x58,0xFF}; //LED亮  
-uint8_t PC13_LED_OFF[8]  ={0x55,0x01,0x03,0x00,0x00,0x00,0x59,0xFF}; //LED灭  
-//RGB                                                                
-uint8_t RGB_SHOW_NOSET[8] ={0x55,0x02,0x00,0x00,0x00,0x00,0x57,0xFF};//RGB灭
-uint8_t RGB_SHOW_BLUE[8]  ={0x55,0x02,0x01,0x00,0x00,0x00,0x58,0xFF};//RGB蓝
-uint8_t RGB_SHOW_GREEN[8] ={0x55,0x02,0x02,0x00,0x00,0x00,0x59,0xFF};//RGB绿
-uint8_t RGB_SHOW_CYAN[8]  ={0x55,0x02,0x03,0x00,0x00,0x00,0x5A,0xFF};//RGB青
-uint8_t RGB_SHOW_RED[8]   ={0x55,0x02,0x04,0x00,0x00,0x00,0x5B,0xFF};//RGB红
-uint8_t RGB_SHOW_PURPLE[8]={0x55,0x02,0x05,0x00,0x00,0x00,0x5C,0xFF};//RGB紫
-uint8_t RGB_SHOW_YELLOW[8]={0x55,0x02,0x06,0x00,0x00,0x00,0x5D,0xFF};//RGB黄
-uint8_t RGB_SHOW_WHITE[8] ={0x55,0x02,0x07,0x00,0x00,0x00,0x5E,0xFF};//RGB白
-//DHT11温湿度
-uint8_t DHT11_GET_TEMP[8] ={0x55,0x04,0x01,0x00,0x00,0x00,0x5A,0xFF};//获取DHT11温度数据
-uint8_t DHT11_GET_HUMI[8] ={0x55,0x04,0x02,0x00,0x00,0x00,0x5B,0xFF};//获取DHT11湿度数据
-uint8_t DHT11_GET_DATA[8] ={0x55,0x04,0x03,0x00,0x00,0x00,0x5C,0xFF};//获取DHT11所有数据
+/* ==============================================================================
+*   根据seq发送回复包函数：
+*       参数：上位机指令的seq值
+* ============================================================================== */
+void Send_ACK(uint8_t seq){
+    uint8_t ACK[8] ={0x55,0xFC,0x00,0x00,0x00,0x00,0x51,0xFF};          //回复指令
+    ACK[3] = seq;
+    ACK[6] = (ACK[0]+ACK[1]+ACK[2]+ACK[3]+ACK[4]+ACK[5])%256;
+    Send_Packet_Cmd(ACK);
+}
+
+

@@ -13,6 +13,8 @@
 #include "cmd.h"
 #include "app.h"
 #include "DHT11.h"
+#include "device.h"
+#include "task.h"
 
 int main(void)
 {
@@ -23,7 +25,7 @@ int main(void)
     LED_Init(GPIOC,GPIO_Pin_13);    //LED初始化        PC13
     OLED_Init();                    //OLED初始化       PB8    PB9
     RGB_Init();                     //RGB初始化        PB12   PB13   PB14
-    //Key_Init();                     //按键初始化       PA1    PA2
+    Key_Init();                     //按键初始化       PA1    PA2
     
     //主要功能外设驱动
     Buzzer_Init();                  //蜂鸣器初始化     PB15
@@ -31,35 +33,22 @@ int main(void)
     
     //通信驱动
     USART1_DMA_Init();              //USART1初始化     PA9    PA10
+    app.state=COMM_IDLE;
     
     OLED_ShowString(1,3,"temp:");
     OLED_ShowString(3,3,"humi:");
-    USART1_sprintf("你好\r\n");
     
-    uint32_t lost_tick=my_system_tick;
-    uint32_t sprintf_tick=my_system_tick;
-    Send_Packet_Cmd(DHT11_GET_DATA);
+    
+    
 
     while(1){
         
         
         Cmd_Poll();
-//        if(my_system_tick-sprintf_tick>500){
-//            APP_Send_Data(DEV_OLED,0x04,(uint8_t*)"114514");
-//            sprintf_tick=my_system_tick;
-//        }
-        if(my_system_tick-lost_tick>1500){
-            lost_tick=my_system_tick;
-            DHT11_Read_Data();
-            OLED_ShowNum(1,10,DHT11_Raw_Data[2],2);
-            OLED_ShowNum(1,13,DHT11_Raw_Data[3],2);
-            OLED_ShowNum(3,10,DHT11_Raw_Data[0],2);
-            OLED_ShowNum(3,13,DHT11_Raw_Data[1],2);
-//            APP_Send_Data(DEV_DHT11,UPL_DHT11_DATA,DHT11_Raw_Data);
-        }
+        Background_Task();
+            
         
-        
-      }    
+    }      
 }
 
 

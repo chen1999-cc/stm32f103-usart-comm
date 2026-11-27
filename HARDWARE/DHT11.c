@@ -10,6 +10,7 @@
 uint8_t DHT11_Raw_Data[5];  //DHT11 生数据，0湿度整，1湿度小，2温度整，3温度小
 float humi=0;               //DHT11 湿度
 float temp=0;               //DHT11 温度
+static uint8_t dht11_is_reading = 0; // 状态标志：是否正在读取,服务于后台函数，dht11驱动改为状态机模式
 
 /* ==============================================================================
 *   DHT11初始化函数
@@ -184,4 +185,82 @@ uint8_t DHT11_Read_Data(void){
     temp = DHT11_Raw_Data[2] + DHT11_Raw_Data[3] * 0.1f;  // ℃
     
     return 1;
+}
+
+
+/* ==============================================================================
+*   DHT11发送起始信号函数（非阻塞状态机模式）：
+*   1.本函数服务于task的后台任务，只负责拉低总线，起始信号的后半部分在别的函数
+*   2.return 1 = 启动成功，0 = 正在忙
+*   3.如果总线已经被拉低：退出
+*   4.拉低总线
+*   5.标志位置1
+*   6.退出
+* ============================================================================== */
+uint8_t DHT11_Start_Async(void) {
+    if (dht11_is_reading) return 0; // 防止重入
+    
+    DHT11_Set_GPIO_Mode(DHT11_Mode_OUT_PP);
+    GPIO_ResetBits(DHT11_GPIO_PORT, DHT11_GPIO_PIN); // 拉低总线
+    dht11_is_reading = 1;
+    return 1;
+}
+
+/* ==============================================================================
+*   DHT11读取数据函数（非阻塞状态机模式）：
+*   1.本函数服务于task的后台任务，微秒级读取数据（必须在 Start_Async 之后 20ms 左右调用）
+*       注意：这个函数内部会有约 4ms 的微秒级死等，切勿在中断里调用！
+*   2.接上起始信号后半部分，如果总线没有正常发送起始信号就把温湿度设为负数退出；goto err
+*   3.循环接收数据
+*   4.比较实际校验和和总线记录校验和。不同则把温湿度设为负数退出；goto err;
+*   5.相同就把结果组合成浮点数赋给温湿度变量。
+*   tips:实际上DHT11的小数部分都是0，可以直接把数组0号2号元素赋给变量，但我这个DHT11，温度居然可以显示小数。
+* ============================================================================== */
+uint8_t DHT11_Read_Data_Sync(void) {
+    uint16_t time_out;
+    uint8_t i, sc;
+
+    // 1. 释放总线，拉高
+    GPIO_SetBits(DHT11_GPIO_PORT, DHT11_GPIO_PIN);
+    Delay_us(20); 
+    DHT11_Set_GPIO_Mode(DHT11_Mode_IPU); // 切换为输入
+
+    // 2. 等待 DHT11 响应（约 83us）
+    time_out = 0;
+    while(GPIO_ReadInputDataBit(DHT11_GPIO_PORT, DHT11_GPIO_PIN) == Bit_SET) {
+        if(++time_out > TIMEOUT_MAX) goto err;
+        Delay_us(1);
+    }
+    time_out = 0;
+    while(GPIO_ReadInputDataBit(DHT11_GPIO_PORT, DHT11_GPIO_PIN) == Bit_RESET) {
+        if(++time_out > TIMEOUT_MAX) goto err;
+        Delay_us(1);
+    }
+    time_out = 0;
+    while(GPIO_ReadInputDataBit(DHT11_GPIO_PORT, DHT11_GPIO_PIN) == Bit_SET) {
+        if(++time_out > TIMEOUT_MAX) goto err;
+        Delay_us(1);
+    }
+
+    // 3. 循环读取 40 个 bit（约 3.2ms）
+    for(i = 0; i < 5; i++) {
+        DHT11_Raw_Data[i] = DHT11_Read_Byte();
+    }
+
+    // 4. 校验
+    sc = (DHT11_Raw_Data[0] + DHT11_Raw_Data[1] + DHT11_Raw_Data[2] + DHT11_Raw_Data[3]) % 256;
+    if(DHT11_Raw_Data[4] != sc) goto err;
+
+    // 5. 计算温湿度
+    humi = DHT11_Raw_Data[0] + DHT11_Raw_Data[1] * 0.1f;
+    temp = DHT11_Raw_Data[2] + DHT11_Raw_Data[3] * 0.1f;
+    
+    dht11_is_reading = 0; // 释放状态
+    return 1;
+
+err:
+    humi = -1.0f;
+    temp = -1.0f;
+    dht11_is_reading = 0;
+    return 0;
 }

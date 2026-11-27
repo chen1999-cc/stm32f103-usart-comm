@@ -33,6 +33,7 @@ void Delay_Init(void)
     SysTick->LOAD = (SystemCoreClock / 1000) - 1;
     SysTick->VAL  = 0x00;
     SysTick->CTRL = 0x00000007;   // HCLK 时钟，开启中断，开启定时器
+    
 }
 
 /* ==============================================================================
