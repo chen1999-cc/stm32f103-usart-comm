@@ -15,6 +15,7 @@
 #include "DHT11.h"
 #include "device.h"
 #include "task.h"
+#include "GY30.h"
 
 int main(void)
 {
@@ -30,6 +31,9 @@ int main(void)
     //主要功能外设驱动
     Buzzer_Init();                  //蜂鸣器初始化     PB15
     DHT11_Init();
+    if(GY30_Init()!=0){
+        OLED_ShowString(4,1,"GY30 ERR");
+    }
     
     //通信驱动
     USART1_DMA_Init();              //USART1初始化     PA9    PA10
@@ -46,7 +50,7 @@ int main(void)
         
         Cmd_Poll();
         Background_Task();
-            
+        
         
     }      
 }

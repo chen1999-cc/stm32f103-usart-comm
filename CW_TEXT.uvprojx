@@ -506,11 +506,6 @@
               <FilePath>.\HARDWARE\usart.h</FilePath>
             </File>
             <File>
-              <FileName>RGB.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>.\HARDWARE\RGB.c</FilePath>
-            </File>
-            <File>
               <FileName>RGB.h</FileName>
               <FileType>5</FileType>
               <FilePath>.\HARDWARE\RGB.h</FilePath>
@@ -546,6 +541,11 @@
               <FilePath>.\HARDWARE\OLED.h</FilePath>
             </File>
             <File>
+              <FileName>RGB.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\HARDWARE\RGB.c</FilePath>
+            </File>
+            <File>
               <FileName>OLED_Font.h</FileName>
               <FileType>5</FileType>
               <FilePath>.\HARDWARE\OLED_Font.h</FilePath>
@@ -569,6 +569,26 @@
               <FileName>DHT11.h</FileName>
               <FileType>5</FileType>
               <FilePath>.\HARDWARE\DHT11.h</FilePath>
+            </File>
+            <File>
+              <FileName>GY30.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\HARDWARE\GY30.h</FilePath>
+            </File>
+            <File>
+              <FileName>GY30.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\HARDWARE\GY30.c</FilePath>
+            </File>
+            <File>
+              <FileName>MY_IIC.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\HARDWARE\MY_IIC.h</FilePath>
+            </File>
+            <File>
+              <FileName>MY_IIC.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\HARDWARE\MY_IIC.c</FilePath>
             </File>
           </Files>
         </Group>

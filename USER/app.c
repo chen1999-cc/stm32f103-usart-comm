@@ -6,7 +6,7 @@
 #include "RGB.h"
 #include "MY_DMA.h"
 #include "DHT11.h"
-
+#include "GY30.h"
 
 CommManager_t app;//定义APP_Send需要的数据结构体，保存现场数据         
 uint32_t copy_cmd_time = 0;//记录接到指令时间
@@ -30,7 +30,7 @@ void Cmd_Dispatch(Cmd_t *cmd){
     uint8_t *data     =&cmd->buf[5];//数据
     cmd->cs           = cmd->buf[cmd->len-2];//校验和
     copy_cmd_time     = my_system_tick;
-    if(cmd->buf[1]==0xFC&&cmd->buf[2]==0x00&&cmd->buf[3]==0x00){
+    if(main_cmd==0xFC){
         if(app.state == COMM_WAIT_ACK){
             app.state = COMM_SUCCESS; 
         }
@@ -79,18 +79,14 @@ void Cmd_Dispatch(Cmd_t *cmd){
     case 0x03:
         if(Sec == 0x00){
             
-        }else if(Sec == 0x01){
-            data[data_len]='\0';
-            OLED_ShowString(1,1,(char *)data);    
-        }else if(Sec == 0x02){
-            data[data_len]='\0';
-            OLED_ShowString(2,1,(char *)data);    
-        }else if(Sec == 0x03){
-            data[data_len]='\0';
-            OLED_ShowString(3,1,(char *)data);    
-        }else if(Sec == 0x04){
-            data[data_len]='\0';
-            OLED_ShowString(4,1,(char *)data);    
+        }else if(Sec >= 0x01 && Sec <= 0x04){
+            // 防御性处理：限制最大长度，并手动补 '\0'，但绝不能越界
+            if (data_len > 16) data_len = 16; // OLED 一行最多显示 16 个字符
+            char temp_str[17];                // 在栈上开一个临时安全区
+            memcpy(temp_str, data, data_len);
+            temp_str[data_len] = '\0';
+            
+            OLED_ShowString(Sec, 1, temp_str);
         }
         break;
     case DEV_DHT11:
@@ -105,6 +101,22 @@ void Cmd_Dispatch(Cmd_t *cmd){
         }
         break;
     case 0x05:
+        if(Sec == 0x00){
+            
+        }else if(Sec == SET_GY30_MAX){
+            if(data_len >= 2){
+                light_max = ((uint16_t)data[0] << 8) | data[1];
+            }
+        }else if(Sec == SET_GY30_MIN){      
+            if(data_len >= 2){
+                light_min = ((uint16_t)data[0] << 8) | data[1];
+            }
+        }else if(Sec == GET_GY30_DATA){
+            uint8_t lux[2]; 
+            lux[0]=(uint8_t)(light>>8);
+            lux[1]=(uint8_t)(light&0x00FF);
+            APP_Send_Data(DEV_GY30,UPL_GY30_DATA,lux); 
+        }
         break;
     case 0x06:
         break;
@@ -126,6 +138,7 @@ void Cmd_Dispatch(Cmd_t *cmd){
         break;
     default :
         Send_Cmd(0xFF,0xFF,0xFF,0,NULL);
+        return;
     }
     Send_ACK(Seq);
     //下面几行仅测试使用，非测试时请注释
@@ -232,7 +245,11 @@ void APP_Send_Data(uint8_t dev,uint8_t Sec,uint8_t *data){
     
     
     if(dev==DEV_OLED){
-        uint8_t len=strlen((char *)data);
+        uint8_t len=0;
+        // 手动计算长度，最多只数 16 个字符
+        while (data[len] != '\0' && len < 16) {
+            len++;
+        }
         uint8_t line=Sec;
         if(line>4)return;
         if(len>16)len=16;
@@ -247,6 +264,14 @@ void APP_Send_Data(uint8_t dev,uint8_t Sec,uint8_t *data){
                 break;
             case UPL_DHT11_DATA:
                 Send_Cmd(dev,UPL_DHT11_DATA,0x00,5,data);
+                break;
+            default :
+                break;
+        }
+    }else if(dev==DEV_GY30){
+        switch(Sec){
+            case UPL_GY30_DATA:
+                Send_Cmd(dev,UPL_GY30_DATA,0x00,2,data);
                 break;
             default :
                 break;

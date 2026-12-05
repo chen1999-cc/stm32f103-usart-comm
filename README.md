@@ -15,6 +15,8 @@
 | 板载 LED | 低电平点亮 | PC13 |
 | RGB LED | 三色指示 | PB12 / PB13 / PB14 |
 | OLED | 0.96" SSD1306，软件模拟 I2C | SCL = PB8，SDA = PB9 |
+| **DHT11** | **温湿度传感器，单总线** | **DATA = PA8** |
+| **GY30** | **BH1750 光照传感器，软件 I2C** | **SCL = PB6，SDA = PB7** |
 | 蜂鸣器 | 有源蜂鸣器 | PB15 |
 | 按键 | 两个独立按键 | PA1 / PA2 |
 | 串口 | USART1，115200-8-N-1 | TX = PA9，RX = PA10 |
@@ -52,16 +54,22 @@
 
 **校验和** = 帧头到数据区所有字节累加和取低 8 位（`uint8_t` 自然溢出）。
 
-**Seq** 当前固定 `0x00`，为后续 ACK 匹配预留。
+**Seq** 由上位机递增发号（`0x00`–`0xFF` 循环），下位机 ACK 时**回填同样的 seq**，
+用于逐帧匹配与重复帧去重。
 
 ### 指令编号
 
 | 区间 | 用途 |
 |---|---|
 | `0x00` | 握手 |
-| `0x01`–`0xDF` | 外设（`0x01` LED，`0x02` RGB，`0x03` OLED） |
+| `0x01`–`0xDF` | 外设（`0x01` LED，`0x02` RGB，`0x03` OLED，`0x04` DHT11，`0x05` GY30） |
 | `0xE0`–`0xEF` | 保留 |
 | `0xF0`–`0xFF` | 系统消息（`0xFC` ACK，`0xFF` 错误上报） |
+
+**副指令是"设备内局部编号"**，跨设备会重号：DHT11 的 `0x01` 是"获取温度"，
+GY30 的 `0x01` 是"设置最大光照阈值"。
+
+> **解析时必须先看主指令，再看副指令。只看副指令一定串。**
 
 ## 分层架构
 
@@ -137,9 +145,12 @@ FWLib/      ST 标准外设库（ST 官方）
 HARDWARE/
   usart.c/h     USART1 初始化、发送接口、IDLE 中断
   MY_DMA.c/h    DMA 双通道（Channel5 接收循环 / Channel4 发送单次）
+  MY_IIC.c/h    软件 I2C 底层（全函数参数化：GPIOx + CLK + SDA）
   OLED.c/h      显示
   led.c/h       LED
   RGB.c/h       RGB LED
+  DHT11.c/h     温湿度（单总线，异步启动 + 同步读取）
+  GY30.c/h      光照（BH1750，适配层把引脚收在驱动里）
   buzzer.c/h    蜂鸣器
   key.c/h       按键
   Delay.c/h     延时（DWT 微秒 + SysTick 毫秒时基）
@@ -147,6 +158,8 @@ USER/
   main.c        入口与主循环
   app.c/h       应用层：指令分发、ACK 与重传状态机
   cmd.c/h       帧层：切帧、校验、组帧
+  device.c/h    设备编号、指令编号、预置指令包
+  task.c/h      后台任务调度（周期采样与上报）
   stm32f10x_it.c  中断入口
 Objects/    编译产物（已 gitignore）
 Listings/   反汇编与内存映射（已 gitignore）
@@ -157,7 +170,10 @@ Listings/   反汇编与内存映射（已 gitignore）
 | 文件 | 来源 |
 |---|---|
 | `USER/main.c`、`USER/app.c`、`USER/cmd.c` | **本人编写** |
+| `USER/device.c/h`、`USER/task.c/h` | **本人编写** |
 | `HARDWARE/usart.c`、`HARDWARE/MY_DMA.c` | **本人编写** |
+| `HARDWARE/MY_IIC.c/h`、`HARDWARE/GY30.c/h` | **本人编写** |
+| `HARDWARE/DHT11.c/h` | **本人编写**（单总线时序参考常见实现） |
 | `HARDWARE/led.c`、`key.c`、`RGB.c`、`buzzer.c` | **本人编写** |
 | `HARDWARE/Delay.c/h` | 基于江协科技教程修改：改用 DWT 做微秒延时、SysTick 1ms 时基做毫秒延时 |
 | `HARDWARE/OLED.c/h`、`OLED_Font.h` | 江协科技（江科大）公开教程，本人有少量修改 |
@@ -169,7 +185,7 @@ Listings/   反汇编与内存映射（已 gitignore）
 
 | 文档 | 内容 |
 |---|---|
-| [设计文档](设计文档.md) | 选型依据（三种接收方式对比）、帧格式设计、分层边界、ACK 重传机制、三个实测踩过的坑 |
+| [设计文档](设计文档.md) | 选型依据（三种接收方式对比）、帧格式设计、分层边界、ACK 重传机制、IIC 参数化与 GY30 接入、实测踩过的坑 |
 
 ## 已知边界
 
@@ -181,10 +197,21 @@ Listings/   反汇编与内存映射（已 gitignore）
 
 ## 待实现
 
-- **Seq 启用**：当前占位 `0x00`，后续用于 ACK 匹配与重复帧去重
-- **Python 上位机**：发送命令、接收解析、自动回 ACK（解锁毫秒级测试）
-- 传感器接入（DHT11 / BH1750 / MQ-135）
-- ESP-01S（WiFi）数据上报
+| 项 | 状态 |
+|---|---|
+| Seq 启用 + ACK 逐帧匹配 | ✅ 已完成 |
+| Python 上位机（发送 / 解析 / 自动回 ACK） | ✅ 已完成 |
+| DHT11（温湿度） | ✅ 已完成 |
+| **GY30 / BH1750（光照）** | ✅ 已完成 |
+| **MQ-135（烟雾 / 空气质量）** | ⬜ 未开始 |
+| **ESP-01S（WiFi）** | ⬜ 未开始 |
+| **FreeRTOS 改造** | ⬜ 未开始（等 1 月重启后） |
+
+> **当前处在"骨架完成、肉缺两块"的状态**：
+> 协议层、分层结构、5 个驱动都已固化，还差 MQ-135 和 ESP-01S，
+> 之后才考虑上 TCP 和 RTOS。
+>
+> 详细的进度与暂停说明见 [设计文档 10.3 节](设计文档.md)。
 
 ## 许可
 
